@@ -1,4 +1,6 @@
 games.db
+games.db-wal
+games.db-shm
 games.txt
 report.html
 settings.json
