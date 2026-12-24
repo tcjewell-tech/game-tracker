@@ -84,6 +84,7 @@ def button(parent, text, command):
 class App:
     def __init__(self):
         self.stop = None
+        self._last_playing = None
         self.settings = load_settings()
         self.root = root = tk.Tk()
         root.title("Game Tracker")
@@ -154,28 +155,43 @@ class App:
         if self.stop:
             self.stop.set()
             self.stop = None
+            self._last_playing = None
             self.status.set("Stopped")
         else:
-            self.stop = threading.Event()
+            stop = self.stop = threading.Event()
+            self._last_playing = "no game running"
             self.status.set("Tracking: no game running")
-            threading.Thread(target=gt.watch, kwargs={"stop": self.stop, "on_tick": self.tick}, daemon=True).start()
+            threading.Thread(
+                target=gt.watch,
+                kwargs={"stop": stop, "on_tick": lambda games, s=stop: self.tick(games, s)},
+                daemon=True,
+            ).start()
         self.toggle_btn.config(text="Stop tracking" if self.stop else "Start tracking")
         self.status_label.config(fg=TRACKING_INK if self.stop else INK)
         self.tray.icon = ICON_ON if self.stop else ICON_OFF
         self.tray.title = "Game Tracker: no game running" if self.stop else "Game Tracker: Stopped"
         self.tray.update_menu()
 
-    def tick(self, games):
-        self.ui(self.set_playing, ", ".join(sorted(games)) or "no game running")
+    def tick(self, games, stop=None):
+        if stop is not None and stop is not self.stop:
+            return
+        text = ", ".join(sorted(games)) or "no game running"
+        if text == self._last_playing:
+            return
+        self.ui(self.set_playing, text, stop)
 
-    def set_playing(self, text):
-        if self.stop:
+    def set_playing(self, text, stop=None):
+        if self.stop and (stop is None or stop is self.stop):
+            self._last_playing = text
             self.status.set(f"Tracking: {text}")
             self.status_label.config(fg=TRACKING_INK)
-            self.tray.title = f"Game Tracker: {text}"[:127]  # Windows tooltip limit
+            title = f"Game Tracker: {text}"[:127]  # Windows tooltip limit
+            if self.tray.title != title:
+                self.tray.title = title
 
     def chart(self):
         if not gt.plot():
+            self._last_playing = None
             self.status.set("No data yet. Play something while tracking.")
             self.status_label.config(fg=INK)
 
